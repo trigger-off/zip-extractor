@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZIP Extractor — адаптивный</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    :root{
+      --bg: #f4f5f7;
+      --card: #fff;
+      --text:#111827;
+      --muted:#6b7280;
+      --accent:#4f46e5;
+      --danger:#dc2626;
+      --radius:12px;
+      --gap:16px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background:var(--bg);
+      color:var(--text);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      padding:24px;
+    }
+    .container{
+      max-width:920px;
+      margin:0 auto;
+      display:flex;
+      flex-direction:column;
+      gap:var(--gap);
+    }
+    .card{
+      background:var(--card);
+      border-radius:var(--radius);
+      padding:18px;
+      box-shadow:0 1px 2px rgba(16,24,40,0.03);
+    }
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    h1{font-size:1.125rem;margin:0}
+    p.lead{margin:6px 0 0;color:var(--muted);font-size:0.95rem}
+
+    /* dropzone */
+    .dropzone{
+      margin-top:12px;
+      border:1.5px dashed #e6e9f2;
+      border-radius:10px;
+      padding:14px;
+      display:flex;
+      align-items:center;
+      gap:12px;
+      min-height:84px;
+      cursor:pointer;
+      transition:background .15s, border-color .15s, transform .06s;
+      user-select:none;
+    }
+    .dropzone.drag{background:#eef2ff;border-color:var(--accent)}
+    .drop-inner{display:flex;align-items:center;gap:12px;width:100%;}
+    .drop-inner svg{flex:0 0 36px;height:36px;width:36px;opacity:.9}
+    .drop-text{font-size:0.98rem;color:var(--muted);}
+    .drop-small{font-size:0.85rem;color:var(--muted);}
+
+    input[type=file]{display:none}
+
+    /* lists */
+    ul{list-style:none;padding:0;margin:0}
+    li{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:0.95rem}
+    li .meta{color:var(--muted);font-size:0.85rem}
+
+    /* buttons */
+    .controls{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+    button{border:0;padding:10px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600}
+    button.ghost{background:#eef2ff;color:var(--accent);font-weight:600}
+    button.danger{background:var(--danger)}
+    button.small{padding:8px 10px;font-size:0.9rem}
+
+    /* progress */
+    .progress{height:8px;background:#eef2ff;border-radius:999px;overflow:hidden;margin-top:10px}
+    .progress > div{height:100%;background:var(--accent);width:0%;transition:width .25s}
+
+    /* toast */
+    .toast{position:fixed;right:16px;bottom:18px;padding:10px 14px;border-radius:10px;background:#111827;color:#fff;opacity:0;transform:translateY(10px);transition:all .25s;font-size:0.95rem}
+    .toast.show{opacity:1;transform:none}
+
+    /* responsive */
+    @media (max-width:720px){
+      body{padding:16px}
+      .drop-inner svg{flex:0 0 28px;height:28px;width:28px}
+      .drop-text{font-size:0.95rem}
+      .dropzone{min-height:88px;padding:12px}
+      header{flex-direction:column;align-items:flex-start;gap:6px}
+      .controls{flex-direction:column}
+      button{width:100%}
+      li{font-size:0.95rem}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <header>
+        <div>
+          <h1>ZIP Extractor</h1>
+          <p class="lead">Загрузите части архива или одиночный ZIP</p>
+        </div>
+      </header>
+
+      <label class="dropzone" id="dropzone">
+        <input id="fileInput" type="file" multiple aria-label="Выберите файлы архива">
+        <div class="drop-inner">
+          <!-- simple upload icon -->
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+            <path d="M12 3v10" stroke="#111827" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8 7l4-4 4 4" stroke="#111827" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="3" y="15" width="18" height="6" rx="1.5" stroke="#111827" stroke-width="1.2"/>
+          </svg>
+          <div>
+            <div class="drop-text">Выберите файлы</div>
+            <div class="drop-small">Поддерживаются: .zip, .zip.001, .z01 и т.д.</div>
+          </div>
+        </div>
+      </label>
+
+      <div class="progress" aria-hidden><div id="progressBar"></div></div>
+
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px">Добавленные файлы</h3>
+      <ul id="parts"></ul>
+      <div class="controls">
+        <button id="process">Сшить / Распаковать</button>
+        <button id="clear" class="ghost small">Очистить</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px">Файлы в архиве</h3>
+      <ul id="output"></ul>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const input = document.getElementById('fileInput');
+    const dropzone = document.getElementById('dropzone');
+    const partsList = document.getElementById('parts');
+    const output = document.getElementById('output');
+    const progressBar = document.getElementById('progressBar');
+    const toast = document.getElementById('toast');
+    const processBtn = document.getElementById('process');
+    const clearBtn = document.getElementById('clear');
+
+    let parts = [];
+
+    function notify(text){
+      toast.textContent = text;
+      toast.classList.add('show');
+      clearTimeout(notify._t);
+      notify._t = setTimeout(()=>toast.classList.remove('show'),2600);
+    }
+
+    function setProgress(p){
+      progressBar.style.width = Math.max(0, Math.min(100, p)) + '%';
+    }
+
+    function renderParts(){
+      partsList.innerHTML = '';
+      if(!parts.length){
+        const li = document.createElement('li');
+        li.textContent = 'Список пуст';
+        li.className = 'meta';
+        partsList.appendChild(li);
+        return;
+      }
+      parts.forEach((f,i)=>{
+        const li = document.createElement('li');
+        const left = document.createElement('div');
+        left.textContent = f.name;
+        const right = document.createElement('div');
+        right.style.display='flex'; right.style.gap='8px';
+
+        const remove = document.createElement('button');
+        remove.textContent = 'Удалить'; remove.className='ghost small';
+        remove.onclick = ()=>{ parts.splice(i,1); renderParts(); };
+
+        right.appendChild(remove);
+        li.appendChild(left); li.appendChild(right);
+        partsList.appendChild(li);
+      });
+    }
+
+    function addFiles(files){
+      const arr = Array.from(files);
+      for(const f of arr){
+        if(!parts.find(p=>p.name===f.name)) parts.push(f);
+      }
+      renderParts();
+    }
+
+    // label already triggers file input click; avoid double request
+    // dropzone.onclick removed to prevent double file dialog
+
+    dropzone.ondragover = e=>{ e.preventDefault(); dropzone.classList.add('drag'); };
+    dropzone.ondragleave = ()=> dropzone.classList.remove('drag');
+    dropzone.ondrop = e=>{ e.preventDefault(); dropzone.classList.remove('drag'); addFiles(e.dataTransfer.files); };
+
+    input.onchange = ()=>{ addFiles(input.files); input.value=''; };
+
+    clearBtn.onclick = ()=>{ parts=[]; renderParts(); output.innerHTML=''; setProgress(0); notify('Список очищен'); };
+
+    processBtn.onclick = async ()=>{
+      if(!parts.length) { notify('Добавьте файлы'); return; }
+      output.innerHTML='';
+      parts.sort((a,b)=>a.name.localeCompare(b.name));
+
+      notify('Чтение файлов…'); setProgress(12);
+      const buffers = await Promise.all(parts.map(f=>f.arrayBuffer()));
+      setProgress(35);
+
+      const isWinRAR = parts.some(f=>/\.z\d+$/i.test(f.name));
+      // single zip
+      if(parts.length===1 && parts[0].name.toLowerCase().endsWith('.zip')){
+        try{
+          notify('Распаковка…'); setProgress(45);
+          await openZip(buffers[0]); setProgress(100); notify('Готово');
+        }catch(e){ console.error(e); notify('Ошибка распаковки'); }
+        return;
+      }
+
+      // WinRAR split: only merge & download
+      if(isWinRAR){
+        notify('WinRAR split — будет скачан склеенный файл');
+        const blob = new Blob(buffers, { type: 'application/zip' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download='merged.zip'; a.click(); URL.revokeObjectURL(url);
+        setProgress(100); notify('Файл скачан');
+        return;
+      }
+
+      // merge 7zip-like parts
+      notify('Сшивка…'); setProgress(50);
+      const total = buffers.reduce((s,b)=>s+b.byteLength,0);
+      const merged = new Uint8Array(total);
+      let offset=0;
+      for(const b of buffers){ merged.set(new Uint8Array(b), offset); offset+=b.byteLength; }
+
+      setProgress(75);
+      try{
+        notify('Распаковка…');
+        await openZip(merged.buffer);
+        setProgress(100); notify('Готово');
+      }catch(e){ console.error(e); notify('Ошибка: ' + (e && e.message? e.message : 'неизвестная'));
+      }
+    };
+
+    async function openZip(buf){
+      const zip = await JSZip.loadAsync(buf);
+      for(const [name,entry] of Object.entries(zip.files)){
+        if(entry.dir) continue;
+        const li = document.createElement('li');
+        li.textContent = name;
+        const btn = document.createElement('button'); btn.textContent='Скачать'; btn.className='small';
+        btn.onclick = async ()=>{
+          notify('Подготовка файла…');
+          setProgress(10);
+          try{
+            // показываем прогресс распаковки файла
+            const blob = await entry.async('blob', (metadata)=>{
+              if(metadata && metadata.percent){
+                setProgress(10 + metadata.percent * 0.8);
+              }
+            });
+            notify('Скачивание…');
+            setProgress(95);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href=url; a.download=name; a.click();
+            URL.revokeObjectURL(url);
+            setProgress(100);
+            notify('Файл скачан');
+            setTimeout(()=>setProgress(0), 600);
+          }catch(e){
+            console.error(e);
+            notify('Ошибка при скачивании');
+            setProgress(0);
+          }
+        };
+        li.appendChild(btn);
+        output.appendChild(li);
+      }
+      if(!Object.keys(zip.files).length){ const li=document.createElement('li'); li.textContent='Архив пуст'; output.appendChild(li); }
+    }
+
+    // initial render
+    renderParts(); setProgress(0);
+  </script>
+</body>
+</html>
